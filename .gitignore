@@ -1,0 +1,63 @@
+# Local history and course materials
+/archive/
+*.pdf
+
+# Official dataset
+/data/DIV2K/
+
+# Environments and caches
+.venv/
+venv/
+env/
+.cache/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Generated results, weights, arrays and binaries
+/results/
+checkpoints/
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+*.onnx
+*.npy
+*.npz
+*.bin
+*.so
+*.dylib
+*.dll
+*.exe
+*.o
+*.a
+
+# Compressed outputs and temporary logs
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+*.log
+
+# Credentials and private keys
+.env
+.env.*
+.ssh/
+.secrets/
+*.pem
+*.key
+id_rsa
+id_ed25519
+
+# Operating-system and editor files
+.DS_Store
+._*
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
