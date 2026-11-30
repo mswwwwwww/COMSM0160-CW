@@ -1,10 +1,20 @@
 """Super-resolution methods. Each takes an HWC LR image in [0, 1] and returns (SR image, loss history)."""
+from functools import lru_cache
+from pathlib import Path
+
 import torch
 import torch.nn.functional as F
 
 from data import bicubic_resize, downscale_x2, to_numpy, to_tensor
 from models.dip.skip import skip
 from models.siren import Siren, get_mgrid
+from models.swinir import SwinIR
+
+SWINIR_CASCADES = {'2-8': (2, 8), '4-4': (4, 4)}
+# Classical SR, DIV2K-trained SwinIR-M, as built in the official main_test_swinir.py.
+SWINIR_CONFIG = dict(in_chans=3, img_size=48, window_size=8, img_range=1.,
+                     depths=[6] * 6, embed_dim=180, num_heads=[6] * 6, mlp_ratio=2,
+                     upsampler='pixelshuffle', resi_connection='1conv')
 
 
 def bicubic(lr, scale, device, **_):
@@ -77,4 +87,37 @@ def siren(lr, scale, device, steps=2000, learning_rate=1e-4, seed=0, chunk=65536
     return sr.numpy(), losses
 
 
-METHODS = {'bicubic': bicubic, 'dip': dip, 'siren': siren}
+def swinir_checkpoint(scale):
+    return Path(f'checkpoints/swinir/001_classicalSR_DIV2K_s48w8_SwinIR-M_x{scale}.pth')
+
+
+def swinir_stages(scale, cascade):
+    return (8,) if scale == 8 else SWINIR_CASCADES[cascade]
+
+
+@lru_cache(maxsize=3)
+def load_swinir(scale, device):
+    weights = torch.load(swinir_checkpoint(scale), map_location='cpu', weights_only=True)['params']
+    net = SwinIR(upscale=scale, **SWINIR_CONFIG)
+    net.load_state_dict(weights, strict=True)
+    return net.to(device).eval().requires_grad_(False)
+
+
+def swinir_stage(net, x, scale):
+    h, w = x.shape[-2:]
+    # Official test-time padding: append a flipped copy, then crop to the next multiple of the
+    # window size (8). This adds a full window even when h or w is already divisible by 8.
+    x = torch.cat([x, torch.flip(x, [2])], 2)[:, :, :(h // 8 + 1) * 8, :]
+    x = torch.cat([x, torch.flip(x, [3])], 3)[:, :, :, :(w // 8 + 1) * 8]
+    return net(x)[..., :scale * h, :scale * w].clamp(0, 1)
+
+
+def swinir(lr, scale, device, cascade='2-8', **_):
+    with torch.no_grad():
+        x = to_tensor(lr).to(device)
+        for factor in swinir_stages(scale, cascade):
+            x = swinir_stage(load_swinir(factor, device), x, factor)
+    return to_numpy(x), []
+
+
+METHODS = {'bicubic': bicubic, 'dip': dip, 'siren': siren, 'swinir': swinir}

@@ -50,7 +50,10 @@ def load_lr(root, split, image_id, scale=8, condition='clean', noise_seed=123):
     lr = read_rgb(Path(root) / f'DIV2K_{split}_LR_x8/{image_id}x8.png')
     if scale == 16:
         with torch.no_grad():
-            lr = to_numpy(downscale_x2(to_tensor(lr))).copy()
+            lr = to_numpy(downscale_x2(to_tensor(lr)))
+        # Stored as 8-bit like the official LR images. This also removes float differences
+        # between PyTorch builds, so every machine gives the same x16 input.
+        lr = (np.rint(lr * 255) / 255).astype(np.float32)
     return add_noise(lr, image_id, condition, noise_seed)
 
 
