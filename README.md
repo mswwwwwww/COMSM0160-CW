@@ -52,7 +52,7 @@ The x16 inputs are made on the fly from the official x8 images and are not saved
 np.random.default_rng(0).permutation(np.arange(801, 901))   # NumPy 2.5.4
 ```
 
-The main comparison uses the first 30 for every method. That number was fixed before any formal run, from the DIP cost (about 6.5 min per image and condition on an A40). If time allows, DIP may later be extended to the first 50; that decision depends only on time and budget, never on the scores. Bicubic, SIREN and SwinIR are cheap enough to run on all 100 as a supplementary table.
+All four methods are evaluated on all 100 images. The runs were done in two batches with the same code (commit `2001bb9`) and the same settings. The first batch used the first 30 IDs, a number fixed before any formal run from the DIP cost (about 6.5 min per image and condition on an A40). After the 30-image analysis there was enough GPU time left, so every run was extended with `--resume` to the remaining 70. The first 30 rows of every `metrics.csv` are unchanged by the extension, and `analysis/robustness_30_vs_100.py` compares the statistical conclusions of the two sample sizes.
 
 The first 30 are:
 
@@ -62,7 +62,7 @@ The first 30 are:
 0898 0824 0823 0820 0851 0899 0886 0845 0872 0805
 ```
 
-0801 was used for development checks. It is not among the first 30, but it is in the 100-image supplementary set. Training images such as 0001 are never used for testing, because the SwinIR checkpoints were trained on them.
+0801 was used for development checks (for example to test the SwinIR pipeline). It is not among the first 30, but it is part of the 100-image test set. Training images such as 0001 are never used for testing, because the SwinIR checkpoints were trained on them.
 
 ### Conditions
 
@@ -89,12 +89,12 @@ Example:
 python run.py --method dip --ids 0801 0806 0811 --condition high
 ```
 
-Outputs go to `results/<method>_<condition>_x<scale>/` (or `--output`). An existing output directory is never overwritten. With `--resume`, the run adds only the images that are not yet in its `metrics.csv`, and stops if the settings differ from the saved `config.json`. This is how an interrupted run continues, or a run grows from 30 to 50 images.
+Outputs go to `results/<method>_<condition>_x<scale>/` (or `--output`). An existing output directory is never overwritten. With `--resume`, the run adds only the images that are not yet in its `metrics.csv`, and stops if the settings differ from the saved `config.json`. This is how an interrupted run continues, or a run grows from 30 to 100 images.
 
 `run_all.sh` runs every condition for one method on the first N test images (plus the 4-4 cascade for SwinIR), with `--resume`, so the same command also continues after an interruption:
 
 ```bash
-./run_all.sh dip 30
+./run_all.sh dip 100
 ./run_all.sh siren 100
 ./run_all.sh swinir 100 --device cpu
 ./run_all.sh bicubic 100
@@ -164,6 +164,37 @@ python plot.py table --images 100
 python plot.py crops --id 0883 --box 900 500 256 256 --runs bicubic_clean_x8 dip_clean_x8 siren_clean_x8 swinir_clean_x8
 ```
 
+## Analysis scripts
+
+The scripts in `analysis/` produce the statistics, tables and figures in the report from the saved runs. They only read results. Run them from the project root after all runs are complete:
+
+```bash
+# paired Wilcoxon signed-rank tests with Holm correction, on the first N images (default 100)
+python analysis/paired_stats.py 100
+python analysis/paired_stats.py 30
+
+# Table 1 (mean ± std) and Figures 1-3 of the report
+PYTHONPATH=. python analysis/make_report_assets.py
+
+# which images have a shifted SIREN coordinate grid, and the PSNR gap to bicubic on them
+PYTHONPATH=. python analysis/siren_grid_offsets.py
+
+# which test decisions change between 30 and 100 images (needs both paired_stats.py outputs)
+PYTHONPATH=. python analysis/robustness_30_vs_100.py
+```
+
+The input and output folders are set at the top of each script (`results/mac_2001bb9_n100`, `results/pod_2001bb9_n100`, and so on); change them if your runs are stored elsewhere.
+
+`analysis/run_records/` keeps the scripts that were actually used to launch and check the formal runs, as they were run. They are included for transparency rather than for reuse, and the paths inside them point to the original result folders:
+
+| Folder | Content |
+|--------|---------|
+| `first_30_mac/` | Bicubic and SwinIR batch on the Mac for the first 30 images, and its integrity check (SHA-256 of source and data before and after) |
+| `first_30_runpod/` | DIP and SIREN batch on the RunPod A40, preflight check, progress monitor and result check (`check_results.py` was also used for the 70-image extension) |
+| `extension_70_mac/` | Bicubic and SwinIR extension to 100 images on the Mac |
+| `extension_70_runpod/` | DIP and SIREN extension to 100 images on the A40 pods |
+| `checks/` | Recomputation of all bicubic and SwinIR results (first 30 and the 70 added), independent rescoring of saved PNGs, and the Mac / pod audit of the x16 inputs |
+
 ## Tests
 
 Quick CPU checks on tiny synthetic images:
@@ -181,7 +212,10 @@ The SwinIR tests are skipped unless all three checkpoints are present. Setting `
 ├── methods.py         # bicubic, DIP, SIREN, SwinIR
 ├── metrics.py         # PSNR, SSIM, LPIPS
 ├── run.py             # command-line entry point
+├── run_all.sh         # all conditions of one method on the first N images
 ├── plot.py            # summary table and crop figures
+├── test_ids.txt       # fixed order of the 100 validation images
+├── analysis/          # statistics, report tables and figures, run records
 ├── models/
 │   ├── dip/           # DIP skip network (course lab code)
 │   ├── siren.py       # SIREN (course lab code)
@@ -201,3 +235,13 @@ The SwinIR tests are skipped unless all three checkpoints are present. Setting `
 | `models/swinir.py` | [JingyunLiang/SwinIR](https://github.com/JingyunLiang/SwinIR), original `models/network_swinir.py`, commit `6545850fbf8df298df73d81f3e8cba638787c8bd`; Apache-2.0, license included in `models/SWINIR_LICENSE.txt` |
 | SwinIR checkpoints | [Official v0.0 release](https://github.com/JingyunLiang/SwinIR/releases/tag/v0.0), `001_classicalSR_DIV2K_s48w8_SwinIR-M_x{2,4,8}.pth` (Liang et al., 2021) |
 | SwinIR functions in `methods.py` | Model configuration and test-time padding follow the official `main_test_swinir.py` at the same commit |
+
+## Submission contents
+
+- `report/wr23070.pdf` is the report.
+- `results/` contains the numbers behind the report. For every 100-image run there is `metrics.csv` (per-image PSNR, SSIM, LPIPS and time), `config.json`, the output for image 0883 used in Figure 1, and the per-iteration loss files for DIP and SIREN. The other SR images are left out because of size.
+- The report uses the 100-image results: `results/mac_2001bb9_n100` (Bicubic and SwinIR, M2 Pro CPU), `results/pod_2001bb9_n100` (DIP and SIREN, A40 GPU), `results/paired_stats_2001bb9_n100` (paired tests) and `results/report_2001bb9_n100` (Table 1, Figures 1 to 3, SIREN grid offsets and the 30 vs 100 comparison).
+- Apart from the checks listed next, the folders without `_n100` hold the earlier 30-image results (same code version), which the 30 vs 100 comparison in Section 3.4.5 of the report uses. They keep only `metrics.csv` and `config.json`: the 100-image runs were extended from them with `--resume`, so their 0883 outputs and loss files are the same files as in the `_n100` folders.
+- `results/rescore_check_2001bb9` (first 30 images) and `results/rescore_check_2001bb9_n100` (70 added images) hold the recomputation of every bicubic and SwinIR result, and `results/cross_device_audit_2001bb9` the Mac / pod comparison of the inputs (Section 3.3 of the report). The large input arrays the audit reads are left out because of size.
+- `analysis/` holds the scripts that compute these files (see Analysis scripts above). They need DIV2K in `data/DIV2K` and are run from the project root.
+- DIV2K and the SwinIR checkpoints are not included. See Dataset and SwinIR above for how to get them.
